@@ -55,6 +55,8 @@
   input[type=range]::-moz-range-track { height:1px; background:var(--rule); }
   input[type=range]::-moz-range-thumb { width:14px; height:21px; background:var(--ink); border:0; border-radius:0; }
   .scale { display:flex; justify-content:space-between; color:var(--muted); font-size:10.5px; }
+  input[type=file] { font:12px var(--sans); color:var(--ink); width:100%; }
+  input[type=file]::file-selector-button { font:11px var(--sans); text-transform:uppercase; padding:8px 10px; margin-right:10px; border:1px solid var(--rule); border-radius:0; background:transparent; color:var(--ink); cursor:pointer; }
   .check { display:flex; gap:8px; align-items:center; font-size:12.5px; margin:0 0 10px; }
   .check input[type=checkbox], .check input[type=radio] { accent-color:var(--ink); width:15px; height:15px; margin:0; }
   .check input[type=color] { width:38px; height:24px; padding:0; border:1px solid var(--rule); border-radius:0; background:none; }
@@ -90,7 +92,12 @@
       <div class="f">
         <label for="img">Artwork</label>
         <select id="img"></select>
-        <p class="hint">Reads from the <code>linoprint/input</code> folder.</p>
+        <p class="hint" id="imgHint"></p>
+      </div>
+      <div class="f" id="fileF" hidden>
+        <label for="file">Add your own image</label>
+        <input type="file" id="file" accept="image/*">
+        <p class="hint">It stays on your device. Nothing is uploaded.</p>
       </div>
       <div class="f">
         <span class="lab">How it prints</span>
@@ -198,6 +205,8 @@ const $ = id => document.getElementById(id);
 // key: [label, default, left end, right end, max]
 const SLIDERS = {
   angle:    ["Direction of the drift", 20, "0°", "360°", 360],
+  lstr:     ["Layer strength", 80, "Faint", "Full"],
+  misreg:   ["Layers out of line", 25, "Perfectly lined up", "Well off"],
   mottle:   ["Mottle", 35, "Flat colour", "Heavy clouds"],
   grain:    ["Paper grain in the colour", 40, "Smooth", "Toothy"],
   streak:   ["Brush direction", 15, "None", "Strong brushing"],
@@ -209,9 +218,13 @@ const SLIDERS = {
   rough:    ["Paper surface", 35, "Smooth", "Rough"],
   loose:    ["Paint looseness", 40, "Stays in the shapes", "Wanders"],
   glow:     ["Glow around paint", 40, "None", "Strong"],
-  lstr:     ["Layer strength", 80, "Faint", "Full"],
-  misreg:   ["Layers out of line", 25, "Perfectly lined up", "Well off"],
 };
+// used until an engine answers (same list as lab.py)
+const TONES = [["classic","Prussian blue","#122f5e","#2f6fa8"],["night","Night blue","#08142c","#173f70"],["bleached","Pale blue","#3a6c9e","#7fa6c6"],
+  ["teal","Teal","#0c3a4a","#2a7a88"],["turquoise","Turquoise","#075a61","#33b4ad"],["violet","Violet","#2b1460","#6f4dbb"],
+  ["magenta","Hot magenta","#8c0d4b","#e2418a"],["ember","Ember orange","#b3230c","#f26a22"],["sun","Sun yellow","#c77400","#f7c53a"],
+  ["radium","Radium green","#5f7d08","#c9e03a"],["tea","Tea-toned","#2a2740","#5a5a78"],["black","Black","#0c0c10","#34343e"]]
+  .map(([id, label, deep, thin]) => ({ id, label, deep, thin }));
 const DEFAULTS = { img: "", mode: "negative", tone: "classic", tone2: "", side: "right", paper: "", border: false,
                    l2: "", l2on: "darks", l3: "", l3on: "mids", paint: "", paintown: "1", paintcol: "#ff5a8a", wash: false, washcol: "#d6f04a" };
 for (const k in SLIDERS) DEFAULTS[k] = SLIDERS[k][1];
@@ -221,32 +234,82 @@ try {
   for (const k in DEFAULTS) if (typeof saved[k] === typeof DEFAULTS[k]) state[k] = saved[k];
 } catch (e) {}
 const remember = () => { try { localStorage.setItem("printlab2", JSON.stringify(state)); } catch (e) {} };
-const query = () => {
-  const q = new URLSearchParams();
-  for (const k in state) q.set(k, typeof state[k] === "boolean" ? (state[k] ? "1" : "0") : state[k]);
-  return q;
-};
-let timer, ctl, lastUrl;
+const params = () => { const q = {}; for (const k in state) q[k] = typeof state[k] === "boolean" ? (state[k] ? "1" : "0") : String(state[k]); return q; };
+const query = () => new URLSearchParams(params());
+const status = t => { $("status").textContent = t; };
+const busy = t => { $("busy").textContent = t || "Updating…"; $("busy").style.display = t === false ? "none" : "block"; };
 
-async function refresh() {
-  if (!state.img) return;
-  remember();
-  if (ctl) ctl.abort();
-  ctl = new AbortController();
-  $("busy").style.display = "block";
-  try {
-    const r = await fetch("/api/render?" + query(), { signal: ctl.signal });
+// ---------------------------------------------------------------- engines
+// Local: the Python app on this computer does the printing.
+const localEngine = {
+  kind: "local",
+  async render() {
+    const r = await fetch("api/render?" + query());
     if (!r.ok) throw new Error((await r.json()).error || "Preview failed");
-    const url = URL.createObjectURL(await r.blob());
-    $("preview").src = url;
-    if (lastUrl) URL.revokeObjectURL(lastUrl);
-    lastUrl = url;
-    $("busy").style.display = "none";
-  } catch (e) {
-    if (e.name === "AbortError") return;
-    $("busy").style.display = "none";
-    $("status").textContent = "Preview failed: " + e.message;
-  }
+    return r.blob();
+  },
+  async exportBlob() {
+    const r = await fetch("api/export?" + query());
+    if (!r.ok) throw new Error((await r.json()).error || "Export failed");
+    return { blob: await r.blob() };
+  },
+  async exportToDownloads() {
+    const r = await fetch("api/export?save=downloads&" + query()); const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "Export failed");
+    return j;
+  },
+};
+// Browser: the same engine runs inside this page; images never leave the device.
+const files = new Map();
+function browserEngine() {
+  const w = new Worker("worker.js"), waiting = new Map();
+  let seq = 0, loaded = null;
+  const call = msg => new Promise((res, rej) => { const id = ++seq; waiting.set(id, { res, rej }); w.postMessage({ ...msg, id }); });
+  const ready = new Promise((res, rej) => {
+    w.onmessage = e => {
+      const m = e.data;
+      if (m.type === "progress") return busy(m.text);
+      if (m.type === "ready") return res();
+      if (m.type === "fatal") { busy(false); status("The print engine could not load: " + m.error); return rej(new Error(m.error)); }
+      const p = waiting.get(m.id); if (!p) return;
+      waiting.delete(m.id);
+      m.type === "error" ? p.rej(new Error(m.error)) : p.res(m);
+    };
+    w.onerror = e => { busy(false); status("The print engine could not load."); rej(new Error(e.message)); };
+  });
+  const draw = async (edge, png) => {
+    await ready;
+    if (loaded !== state.img) { await call({ type: "image", name: state.img, blob: files.get(state.img) }); loaded = state.img; }
+    return call({ type: "render", name: state.img, q: params(), edge, png });
+  };
+  return {
+    kind: "browser",
+    async render() { return (await draw(1280, false)).blob; },
+    async exportBlob() {
+      try { return await draw(3840, true); }
+      catch (e) { status("4K needs more memory than this browser allows. Trying 2560 px…"); return draw(2560, true); }
+    },
+  };
+}
+let engine;
+
+// ---------------------------------------------------------------- preview
+let timer, running = false, dirty = false, lastUrl;
+async function refresh() {
+  if (!state.img || !engine) return;
+  remember();
+  if (running) { dirty = true; return; }
+  running = true;
+  try {
+    do {
+      dirty = false; busy();
+      const url = URL.createObjectURL(await engine.render());
+      $("preview").src = url;
+      if (lastUrl) URL.revokeObjectURL(lastUrl);
+      lastUrl = url;
+    } while (dirty);
+  } catch (e) { status("Preview failed: " + e.message); }
+  running = false; busy(false);
 }
 const soon = () => { clearTimeout(timer); timer = setTimeout(refresh, 120); };
 const press = (group, v) => { for (const b of group.querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.v === v); };
@@ -273,6 +336,37 @@ function enable() {
   for (const el of document.querySelectorAll("[data-layer]")) set(el, !!state.l2 || !!state.l3);
 }
 
+// ---------------------------------------------------------------- export
+function exportName() {
+  const base = state.img.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "print";
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  const layers = [state.l2, state.l3].filter(Boolean).map(l => "+" + l).join("");
+  return `${base}_${state.tone}${state.tone2 ? "-" + state.tone2 : ""}${layers}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.png`;
+}
+async function doExport() {
+  const name = exportName();
+  let handle = null;
+  if (window.showSaveFilePicker) {  // ask where to put it (before rendering, while the click still counts)
+    try { handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "PNG image", accept: { "image/png": [".png"] } }] }); }
+    catch (e) { if (e.name === "AbortError") return status("Export cancelled."); }
+  }
+  status("Rendering the full-size print…");
+  if (!handle && engine.kind === "local") {  // no save dialog here: the app writes straight to Downloads
+    const j = await engine.exportToDownloads();
+    return status(`Saved ${j.width}×${j.height} px to your Downloads folder as ${j.file}`);
+  }
+  const r = await engine.exportBlob();
+  const size = r.w ? `${r.w}×${r.h} px ` : "";
+  if (handle) {
+    const out = await handle.createWritable(); await out.write(r.blob); await out.close();
+    return status(`Saved ${size}as ${handle.name}`);
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(r.blob); a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  status(`Downloaded ${size}as ${name}. Look in your Downloads folder.`);
+}
+
 async function init() {
   for (const el of document.querySelectorAll("[data-slider]")) {
     const k = el.dataset.slider, [label, , lo, hi, max] = SLIDERS[k];
@@ -281,11 +375,7 @@ async function init() {
       <input type="range" id="${k}" min="0" max="${max || 100}" step="1"><div class="scale"><span>${lo}</span><span>${hi}</span></div>`;
     $(k).oninput = e => { state[k] = +e.target.value; $(k + "Val").textContent = state[k] + (k === "angle" ? "°" : ""); enable(); soon(); };
   }
-  const o = await (await fetch("/api/options")).json();
-  for (const f of o.images) $("img").add(new Option(f, f));
-  if (!o.images.includes(state.img)) state.img = o.images[0] || "";
-  if (!o.images.length) $("status").textContent = "No images yet. Add one to linoprint/input and reload.";
-  for (const t of o.tones) {
+  for (const t of TONES) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "sw"; b.dataset.v = t.id;
     b.innerHTML = `<i style="background:linear-gradient(135deg, ${t.deep}, ${t.thin})"></i>`;
@@ -293,9 +383,33 @@ async function init() {
     $("tone").append(b);
     for (const id of ["tone2", "l2", "l3"]) $(id).add(new Option(t.label, t.id));
   }
-  if (!o.tones.some(t => t.id === state.tone)) state.tone = "classic";
+  if (!TONES.some(t => t.id === state.tone)) state.tone = "classic";
+
+  // which engine? the local app answers api/options; a plain web host does not
+  let names = [];
+  try {
+    const r = await fetch("api/options");
+    if (!r.ok) throw 0;
+    names = (await r.json()).images;
+    engine = localEngine;
+    $("imgHint").innerHTML = "Reads from the <code>print-lab/input</code> folder.";
+    if (!names.length) status("No images yet. Add one to print-lab/input and reload.");
+  } catch (e) {
+    engine = browserEngine();
+    $("fileF").hidden = false;
+    $("imgHint").textContent = "Start with the sample, or add your own image below.";
+    try { files.set("Sample drawing", await (await fetch("input/test_drawing.png")).blob()); names = ["Sample drawing"]; }
+    catch (e2) { status("Add an image to begin."); }
+  }
+  for (const f of names) $("img").add(new Option(f, f));
+  if (!names.includes(state.img)) state.img = names[0] || "";
   show();
 
+  $("file").onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    if (!files.has(f.name)) $("img").add(new Option(f.name, f.name));
+    files.set(f.name, f); state.img = f.name; $("img").value = f.name; enable(); status(""); refresh();
+  };
   for (const id of ["img", "tone2", "side", "paper", "paint", "l2", "l2on", "l3", "l3on"]) $(id).onchange = e => { state[id] = e.target.value; enable(); refresh(); };
   for (const id of ["border", "wash"]) $(id).onchange = e => { state[id] = e.target.checked; enable(); refresh(); };
   for (const id of ["paintcol", "washcol"]) $(id).oninput = e => { state[id] = e.target.value; soon(); };
@@ -306,19 +420,16 @@ async function init() {
   $("reset").onclick = () => {
     const before = { ...state }, img = state.img;
     Object.assign(state, DEFAULTS, { img }); show(); refresh();
-    $("status").textContent = "Settings reset. ";
+    status("Settings reset. ");
     const u = document.createElement("button");
     u.type = "button"; u.className = "plain"; u.style.padding = "0"; u.textContent = "Undo";
-    u.onclick = () => { Object.assign(state, before); show(); refresh(); $("status").textContent = "Settings restored."; };
+    u.onclick = () => { Object.assign(state, before); show(); refresh(); status("Settings restored."); };
     $("status").append(u);
   };
   $("export").onclick = async () => {
-    $("export").disabled = true; $("status").textContent = "Rendering at 4K…";
-    try {
-      const r = await fetch("/api/export?" + query()); const j = await r.json();
-      if (!r.ok) throw new Error(j.error || "Export failed");
-      $("status").textContent = `Saved ${j.width}×${j.height} px to ${j.path}`;
-    } catch (e) { $("status").textContent = "Export failed: " + e.message; }
+    if (!state.img) return status("Add an image first.");
+    $("export").disabled = true;
+    try { await doExport(); } catch (e) { status("Export failed: " + e.message); }
     $("export").disabled = false;
   };
   refresh();

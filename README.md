@@ -3,7 +3,15 @@
 Turns a drawing into an imitation sun print (cyanotype) at 4K: 3840 px on the long edge, 300 dpi.
 The look is inspired by hand-coloured cyanotype books; it copies the technique, not anyone's artwork.
 
-## Run it
+## Use it
+
+**In the browser:** https://miralane.github.io/print-lab/
+
+Nothing to install. The print engine runs inside the page (Python through Pyodide), so your artwork never leaves
+your device. The first visit downloads the engine, which takes up to a minute. Export asks where to save in Chrome
+and Edge; other browsers put the file in Downloads.
+
+**On your own computer (faster):**
 
 ```bash
 python3 -m venv .venv
@@ -12,7 +20,6 @@ python3 -m venv .venv
 ```
 
 Then open http://127.0.0.1:8765. Put your artwork (PNG or JPG) in `input/` and pick it in the app.
-Exports are saved to `out/exports/` with a `.json` of the settings beside each PNG.
 
 ## What the app controls
 
@@ -26,7 +33,10 @@ Exports are saved to `out/exports/` with a `.json` of the settings beside each P
 
 ## Files
 
-- `app.py`, `index.html`: the local app.
+- `index.html`: the page, used by both versions.
+- `worker.js`: the in-browser engine.
+- `app.py`: the local server.
+- `lab.py`: turns the page's controls into engine settings (shared by both).
 - `printfx.py`: the print engine. The preview is drawn small but uses the same random pattern as the 4K export.
 - `tonal_round.py`, `cyano_round.py`, `experiments.py`: batch scripts that render contact sheets (early experiments, including a linocut mode).
 - `make_test_drawing.py`: draws `input/test_drawing.png`.

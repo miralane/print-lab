@@ -2,9 +2,13 @@
 
 All maths in float32 0..1. Arrays are RGB (H, W, 3).
 """
+import math
 import numpy as np
 import cv2
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:  # the in-browser engine draws through a canvas instead
+    Image = None
 
 LONG_EDGE = 3840  # 4K long edge; saved at 300 dpi = 12.8 in print
 REF_SHAPE = None  # (h, w) of the full-size render when drawing a reduced preview
@@ -46,10 +50,13 @@ def sstep(x, t, w):
 
 def warp(img, amp, scale, rng, octaves=3):
     h, w = img.shape[:2]
-    dx = fbm((h, w), scale, rng, octaves) * amp * S
-    dy = fbm((h, w), scale, rng, octaves) * amp * S
-    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-    return cv2.remap(img, gx + dx, gy + dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    dx = fbm((h, w), scale, rng, octaves)
+    dx *= amp * S
+    dx += np.arange(w, dtype=np.float32)[None, :]
+    dy = fbm((h, w), scale, rng, octaves)
+    dy *= amp * S
+    dy += np.arange(h, dtype=np.float32)[:, None]
+    return cv2.remap(img, dx, dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
 
 def hex2rgb(h):
@@ -258,9 +265,10 @@ CYANO_DEFAULTS = dict(
 def emulsion_mask(shape, rng, margin=0.05, brush=1.0):
     h, w = shape
     if margin <= 0:
-        return np.ones((h, w), np.float32), np.ones((h, w), np.float32) * 9
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    edge = np.minimum.reduce([xx / w - margin, (w - xx) / w - margin, yy / h - margin, (h - yy) / h - margin])
+        return np.float32(1.0), None  # full bleed: coating covers the whole sheet
+    x = (np.arange(w, dtype=np.float32) / w)[None, :]
+    y = (np.arange(h, dtype=np.float32) / h)[:, None]
+    edge = np.minimum(np.minimum(x, 1 - x), np.minimum(y, 1 - y)) - np.float32(margin)
     edge = edge + (fbm((h, w), 60, rng, 4, stretch=(1, 5)) * 0.012
                    + fbm((h, w), 90, rng, 4, stretch=(1, 14)) * 0.006) * brush
     emul = sstep(edge, 0.0, 0.002 + 0.002 * brush)
@@ -270,7 +278,8 @@ def emulsion_mask(shape, rng, margin=0.05, brush=1.0):
 
 def cyanotype(protect, rng, **kw):
     """protect: 0..1, 1 where light was blocked (stays paper-white). Returns (rgb, paper_rgb, emulsion).
-    Every stage has its own random stream, so switching one effect never reshuffles the others."""
+    Every stage has its own random stream, so switching one effect never reshuffles the others.
+    Layers are released as soon as they are used: a 4K sheet has to fit in a browser tab's memory."""
     p = {**CYANO_DEFAULTS, **kw}
     tone = dict(CYANO_TONES[p["tone"]]) if isinstance(p["tone"], str) else dict(p["tone"])
     if p["paper"]:
@@ -278,75 +287,143 @@ def cyanotype(protect, rng, **kw):
     h, w = protect.shape
     base = int(rng.integers(0, 2 ** 31))
     R = lambda k: np.random.default_rng((base, k))
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    xs = (np.arange(w, dtype=np.float32) / w - 0.5)[None, :]
+    ys = (np.arange(h, dtype=np.float32) / h - 0.5)[:, None]
     emul, _ = emulsion_mask((h, w), R(1), p["margin"], p["brush"])
 
     # exposure through the mask: crisp core + soft creep of colour into the whites
     r = R(2)
     prot = warp(protect.astype(np.float32), 0.45, 14, r, 2)  # tiny raggedness of contact edge
     core = gblur(prot, 1.0)
-    creep = gblur(prot, 4 + 3 * p["bleed"]) * 0.18 * p["bleed"]
-    expo = np.clip(1 - core - creep * (1 - core), 0, 1)
+    dens = gblur(prot, 4 + 3 * p["bleed"])
+    del prot
+    dens *= 0.18 * p["bleed"]
+    dens *= 1 - core
+    dens += core
+    np.subtract(1, dens, out=dens)
+    np.clip(dens, 0, 1, out=dens)
+    dens *= emul
 
     # coating texture: fibres, brush direction, blotches, cold-press skip
     r = R(3)
     fib = fbm((h, w), 1.4, r, 3) * 0.6 + fbm((h, w), 5, r, 2, stretch=(1, 3)) * 0.4
-    streak = warp(fbm((h, w), 110, r, 4, stretch=(1, 9)), 22, 500, r, 2) * p["streak"]
+    streak = warp(fbm((h, w), 110, r, 4, stretch=(1, 9)), 22, 500, r, 2)
+    streak *= p["streak"]
     blot = fbm((h, w), 180, r, 5, persistence=0.6)
     tex = fbm((h, w), 7, r, 2)
     rough = p["paper_rough"]
-    dens = emul * expo
-    dens = dens * np.clip(1 - 0.06 * p["grain"] * np.clip(fib, 0, None) - 0.06 * np.clip(streak, 0, None)
-                          - 0.10 * max(rough - 1.0, 0.0) * np.clip(tex, 0, None), 0, 1)
+    blot *= 0.20 * p["mottle"]
+    t = blot
+    t += 0.45
+    t += 0.30 * streak
+    t += (0.08 * p["grain"]) * fib
+    np.clip(fib, 0, None, out=fib)
+    k = fib
+    k *= -0.06 * p["grain"]
+    k += 1
+    np.clip(streak, 0, None, out=streak)
+    k -= 0.06 * streak
+    del streak
+    np.clip(tex, 0, None, out=tex)
+    k -= (0.10 * max(rough - 1.0, 0.0)) * tex
+    del tex
+    np.clip(k, 0, 1, out=k)
+    dens *= k
+    del k, fib, blot
 
     # uneven exposure: one side prints lighter
-    r = R(4)
-    fa = np.deg2rad(p["falloff_angle"])
-    fg = (xx / w - 0.5) * np.cos(fa) + (yy / h - 0.5) * np.sin(fa)
-    ramp = sstep(fg + fbm((h, w), 600, r, 3) * 0.08, 0.05, 0.45)
-    dens = dens * (1 - p["falloff"] * 0.75 * ramp)
+    if p["falloff"] > 0:
+        fa = math.radians(p["falloff_angle"])
+        ramp = fbm((h, w), 600, R(4), 3)
+        ramp *= 0.08
+        ramp += xs * math.cos(fa)
+        ramp += ys * math.sin(fa)
+        ramp = sstep(ramp, 0.05, 0.45)
+        ramp *= -0.75 * p["falloff"]
+        ramp += 1
+        dens *= ramp
+        del ramp
 
     # rinse marks: tide lines where water pooled, lighter washed bands, drips
-    r = R(5)
-    wn = fbm((h, w), 700, r, 3)
-    line = np.zeros((h, w), np.float32)
-    for c in (-0.7, 0.35, 1.1):
-        line = np.maximum(line, np.exp(-((wn - c) / 0.02) ** 2))
-    line *= sstep(fbm((h, w), 120, r, 2), -0.6, 0.5)
-    inside = sstep(wn, 0.35, 0.10) * (1 - sstep(wn, 1.1, 0.10))
-    drip = np.zeros((h, w), np.float32)
-    for _ in range(7):
-        x0, y0, L = r.uniform(0.05, 0.95) * w, r.uniform(0.0, 0.6) * h, r.uniform(0.15, 0.5) * h
-        wd, dx = r.uniform(6, 22), r.normal(0, 0.01) * w
-        pts = [(x0 + dx * tt + np.sin(tt * 9 + x0) * 3 * S, y0 + L * tt) for tt in np.linspace(0, 1, 12)]
-        cv2.polylines(drip, [np.int32(pts)], False, float(r.uniform(0.5, 1.0)), max(1, int(wd * S)), cv2.LINE_AA)
-    drip = warp(gblur(drip, 5), 6, 80, r, 2)
-    wm = p["water"]
-    dens = dens * (1 - wm * (0.13 * inside + 0.35 * drip))
+    wm, line = p["water"], None
+    if wm > 0:
+        r = R(5)
+        wn = fbm((h, w), 700, r, 3)
+        line = np.zeros((h, w), np.float32)
+        for c in (-0.7, 0.35, 1.1):
+            np.maximum(line, np.exp(-((wn - c) / 0.02) ** 2), out=line)
+        line *= sstep(fbm((h, w), 120, r, 2), -0.6, 0.5)
+        wash = sstep(wn, 0.35, 0.10) * (1 - sstep(wn, 1.1, 0.10))
+        del wn
+        drip = np.zeros((h, w), np.float32)
+        for _ in range(7):
+            x0, y0, L = r.uniform(0.05, 0.95) * w, r.uniform(0.0, 0.6) * h, r.uniform(0.15, 0.5) * h
+            wd, dx = r.uniform(6, 22), r.normal(0, 0.01) * w
+            pts = [(x0 + dx * tt + math.sin(tt * 9 + x0) * 3 * S, y0 + L * tt) for tt in np.linspace(0, 1, 12)]
+            cv2.polylines(drip, [np.int32(pts)], False, float(r.uniform(0.5, 1.0)), max(1, int(wd * S)), cv2.LINE_AA)
+        drip = warp(gblur(drip, 5), 6, 80, r, 2)
+        wash *= 0.13
+        wash += 0.35 * drip
+        del drip
+        wash *= -wm
+        wash += 1
+        dens *= wash
+        del wash
+        t -= (wm * 0.5) * line
+    np.clip(t, 0, 1, out=t)
 
-    t = np.clip(0.45 + 0.20 * blot * p["mottle"] + 0.30 * streak + 0.08 * fib * p["grain"] - wm * 0.5 * line, 0, 1)
+    # colour of the coating
     deep, thin = hex2rgb(tone["deep"]), hex2rgb(tone["thin"])
-    blue = deep[None, None] * (1 - t[..., None]) + thin[None, None] * t[..., None]
-    r = R(6)
-    drift = fbm((h, w), 500, r, 4)
+    t3 = t[..., None]
+    blue = (thin - deep) * t3
+    blue += deep
     if p["tone2"]:
         t2 = CYANO_TONES[p["tone2"]]
-        blue2 = hex2rgb(t2["deep"])[None, None] * (1 - t[..., None]) + hex2rgb(t2["thin"])[None, None] * t[..., None]
-        a = np.deg2rad(p["blend_angle"])
-        g = (xx / w - 0.5) * np.cos(a) + (yy / h - 0.5) * np.sin(a)
-        g = sstep(g + drift * 0.12, 0.0, 0.22)[..., None]
-        blue = blue * (1 - g) + blue2 * g
+        d2, th2 = hex2rgb(t2["deep"]), hex2rgb(t2["thin"])
+        a = math.radians(p["blend_angle"])
+        g = fbm((h, w), 500, R(6), 4)
+        g *= 0.12
+        g += xs * math.cos(a)
+        g += ys * math.sin(a)
+        g = sstep(g, 0.0, 0.22)[..., None]
+        blue2 = (th2 - d2) * t3
+        blue2 += d2
+        blue2 -= blue
+        blue2 *= g
+        blue += blue2
+        del blue2, g
+    del t, t3
 
+    papc = hex2rgb(tone["paper"])
     pap = paper((h, w), tone["paper"], R(7), grain=max(rough, 0.05), fibres=500)
-    shade = pap / hex2rgb(tone["paper"])[None, None]  # paper texture also shows in the colour
-    out = pap * (1 - dens[..., None]) + blue * shade * dens[..., None]
+    blue *= pap  # paper texture also shows in the colour
+    blue /= papc
+    blue *= dens[..., None]
+    np.subtract(1, dens, out=dens)
+    out = pap * dens[..., None]
+    out += blue
+    del blue, dens
 
     # whites aren't perfectly white: faint residual stain, and tide lines leave a tint
-    out = out * (1 - (emul * core * 0.05)[..., None] * (1 - thin[None, None]))
-    out = out * (1 - (emul * line * wm * 0.12)[..., None] * (1 - thin[None, None]))
-    sp = sstep(fbm((h, w), 3.0, R(8), 3, stretch=(1, 2)), 3.1, 0.25) * emul * p["specks"]
-    out = out + (pap - out) * np.clip(sp, 0, 1)[..., None] * 0.6
-    return np.clip(out, 0, 1), pap, emul
+    stain = core
+    stain *= 0.05
+    if line is not None:
+        stain += (wm * 0.12) * line
+    stain = stain * emul
+    del core, line
+    for c in range(3):
+        out[..., c] *= 1 - stain * float(1 - thin[c])
+    del stain
+    if p["specks"] > 0:
+        sp = sstep(fbm((h, w), 3.0, R(8), 3, stretch=(1, 2)), 3.1, 0.25) * emul
+        sp *= p["specks"]
+        np.clip(sp, 0, 1, out=sp)
+        sp *= 0.6
+        for c in range(3):
+            out[..., c] += (pap[..., c] - out[..., c]) * sp
+        del sp
+    np.clip(out, 0, 1, out=out)
+    return out, pap, emul
 
 
 def colour_field(img, fills, radius=25):
@@ -418,21 +495,31 @@ def cyanotype_painted(lines, fills, fill_rgb, rng, paint="watercolour", reserve=
 
 # ---------------------------------------------------------------- tonal artwork (washes, pencil, photos)
 def analyse(img):
-    """Returns tone (0 dark..1 light, stretched), chroma mask (0..1), bright paint colour field."""
+    """Returns tone (0 dark..1 light, stretched) and chroma mask (0..1)."""
     lab = cv2.cvtColor(img, cv2.COLOR_RGB2LAB)
-    L = lab[..., 0] / 100.0
-    lo, hi = np.percentile(L, 1), np.percentile(L, 97)
-    tone = np.clip((L - lo) / max(hi - lo, 0.05), 0, 1)
+    L = lab[..., 0] / np.float32(100.0)
     C = np.sqrt(lab[..., 1] ** 2 + lab[..., 2] ** 2)
+    del lab
+    lo, hi, p80 = (float(v) for v in np.percentile(L, (1, 97, 80)))
+    light = L > p80
     # chroma relative to the picture's "paper" (most common light colour)
-    light = L > np.percentile(L, 80)
-    base_c = np.median(C[light]) if light.any() else 0
-    cmask = np.clip((C - base_c - 6) / 18.0, 0, 1)
+    base_c = float(np.median(C[light])) if light.any() else 0.0
+    del light
+    L -= lo
+    L /= max(hi - lo, 0.05)
+    np.clip(L, 0, 1, out=L)
+    C -= base_c + 6
+    C /= 18.0
+    np.clip(C, 0, 1, out=C)
+    return L, C
+
+
+def bright_colours(img):
+    """The artwork's own colours, lifted to bright pigment strength, for hand colouring."""
     hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
     hsv[..., 1] = np.clip(hsv[..., 1] * 1.6 + 0.1, 0, 1)
     hsv[..., 2] = np.clip(0.55 + 0.45 * hsv[..., 2], 0, 1)
-    bright = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
-    return tone, cmask, bright
+    return cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
 
 
 def soft_paint_mask(mask, rng, looseness=0.8):
@@ -484,37 +571,48 @@ def tonal_print(img, rng, mode="negative", paint=None, paint_colour=None, reserv
     """mode 'negative': dark marks stay white. 'positive': lights stay white, darks take the colour.
     paint: None | 'watercolour' | 'gouache' — hand colour over the artwork's coloured areas,
            in the artwork's own colours or in one paint_colour (hex).
-    wash: hex colour laid over the large white areas (e.g. a radium green)."""
+    wash: hex colour laid over the large white areas (e.g. a radium green).
+    layers: extra print passes as (colour name, which part of the artwork it prints on)."""
     seed = int(rng.integers(0, 2 ** 31))
     R = lambda k: np.random.default_rng((seed, k))
-    tone, cmask, bright = analyse(img)
-    prot = (1 - tone) if mode == "negative" else tone
+    img = np.ascontiguousarray(img, np.float32)
+    tone, cmask = analyse(img)
+    prot = (1 - tone) if mode == "negative" else tone.copy()
     # contrast curve around mid grey (sun prints are punchy, shadows block up)
-    prot = np.clip(0.5 + (prot - 0.5) * contrast, 0, 1)
-    prot = prot ** (0.85 if mode == "negative" else 1.15)
+    prot -= 0.5
+    prot *= contrast
+    prot += 0.5
+    np.clip(prot, 0, 1, out=prot)
+    prot **= (0.85 if mode == "negative" else 1.15)
     m = None
     if paint:
         m = soft_paint_mask(cmask, R(1), looseness)
-        prot = np.maximum(prot, m * reserve)
-    base, pap, emul = cyanotype(prot, R(2), **cyano)
-    out = base
-    # extra print passes: (colour name, which part of the artwork it prints on)
+        np.maximum(prot, m * reserve, out=prot)
+    out, pap, emul = cyanotype(prot, R(2), **cyano)
+    del pap
+    big = sstep(gblur(prot, 14), 0.62, 0.14) * emul if wash else None
+    del prot
     for i, (lt, band) in enumerate(layers):
         cover = band_mask(band, tone, cmask) * emul
         out = overlay_layer(out, cover, lt, R(10 + i), strength=layer_strength, misreg=misreg,
                             mottle=cyano.get("mottle", 0.35), grain=cyano.get("grain", 1.0))
+        del cover
+    del tone
     if paint:
-        col = hex2rgb(paint_colour) if paint_colour else colour_field(bright, cmask, radius=8)
+        col = hex2rgb(paint_colour) if paint_colour else colour_field(bright_colours(img), cmask, radius=8)
+        del cmask
         if paint == "watercolour":
             out = watercolour(out, col, m, R(3), strength=0.85)
         else:
             out = gouache(out, col, m, R(3), opacity=0.85)
-        out = glow(out, col, m * emul, glow_amt)
+        m = m * emul
+        out = glow(out, col, m, glow_amt)
+        del col, m
     if wash:
         r = R(4)
-        big = sstep(gblur(prot, 14), 0.62, 0.14) * emul
-        wm = soft_paint_mask(big, r, looseness)
+        wmask = soft_paint_mask(big, r, looseness)
+        del big
         c = hex2rgb(wash)
-        out = watercolour(out, c, wm, r, strength=0.8)
-        out = glow(out, c, wm, wash_glow * (glow_amt / 0.5 if glow_amt else 0), radius=60)
+        out = watercolour(out, c, wmask, r, strength=0.8)
+        out = glow(out, c, wmask, wash_glow * (glow_amt / 0.5 if glow_amt else 0), radius=60)
     return np.clip(out, 0, 1)
