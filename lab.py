@@ -36,7 +36,7 @@ def settings(q):
     """Turn the page's controls (0-100 sliders, names) into engine settings."""
     tone = q.get("tone", "classic")
     tone2 = q.get("tone2") or None
-    if tone not in fx.CYANO_TONES or (tone2 and tone2 not in fx.CYANO_TONES):
+    if not fx.is_tone(tone) or (tone2 and not fx.is_tone(tone2)):
         raise ValueError("unknown colour")
     if tone2 == tone:
         tone2 = None
@@ -47,7 +47,7 @@ def settings(q):
         angle = 20.0
     on = lambda k: str(q.get(k, "0")) in ("1", "true", "True")
     layers = [(q[k], q.get(k + "on", "darks")) for k in ("l2", "l3")
-              if q.get(k) in fx.CYANO_TONES and q.get(k + "on", "darks") in fx.BANDS]
+              if fx.is_tone(q.get(k)) and q.get(k + "on", "darks") in fx.BANDS]
     return dict(
         mode="positive" if q.get("mode") == "positive" else "negative",
         tone=tone, tone2=tone2, blend_angle=angle,

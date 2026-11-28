@@ -243,6 +243,23 @@ CYANO_TONES = {
     "black":     dict(deep="#0c0c10", thin="#34343e", paper="#f2efe6"),
 }
 
+def tone_of(t):
+    """A ground colour: a built-in name, a ready dict, or any '#rrggbb' (its deep shade is worked out)."""
+    if isinstance(t, dict):
+        return dict(t)
+    if t in CYANO_TONES:
+        return dict(CYANO_TONES[t])
+    import colorsys
+    r, g, b = (float(v) for v in hex2rgb(t))
+    h, sat, v = colorsys.rgb_to_hsv(r, g, b)
+    dr, dg, db = colorsys.hsv_to_rgb(h, min(1.0, sat * 1.12 + 0.03), v * 0.56)
+    return dict(deep="#%02x%02x%02x" % (round(dr * 255), round(dg * 255), round(db * 255)), thin=t, paper="#f4f1e8")
+
+
+def is_tone(t):
+    return isinstance(t, str) and (t in CYANO_TONES or (len(t) == 7 and t[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in t[1:])))
+
+
 CYANO_DEFAULTS = dict(
     tone="classic",
     margin=0.0,      # unbrushed paper border (fraction); 0 = full bleed (default)
@@ -281,7 +298,7 @@ def cyanotype(protect, rng, **kw):
     Every stage has its own random stream, so switching one effect never reshuffles the others.
     Layers are released as soon as they are used: a 4K sheet has to fit in a browser tab's memory."""
     p = {**CYANO_DEFAULTS, **kw}
-    tone = dict(CYANO_TONES[p["tone"]]) if isinstance(p["tone"], str) else dict(p["tone"])
+    tone = tone_of(p["tone"])
     if p["paper"]:
         tone["paper"] = p["paper"]
     h, w = protect.shape
@@ -378,7 +395,7 @@ def cyanotype(protect, rng, **kw):
     blue = (thin - deep) * t3
     blue += deep
     if p["tone2"]:
-        t2 = CYANO_TONES[p["tone2"]]
+        t2 = tone_of(p["tone2"])
         d2, th2 = hex2rgb(t2["deep"]), hex2rgb(t2["thin"])
         a = math.radians(p["blend_angle"])
         g = fbm((h, w), 500, R(6), 4)
@@ -548,7 +565,7 @@ def band_mask(band, tone, cmask):
 def overlay_layer(out, cover, tone_name, rng, strength=0.8, misreg=0.25, mottle=0.35, grain=1.0):
     """One more print pass in see-through colour: its own texture, slightly out of line with the pass below."""
     h, w = cover.shape
-    tone = CYANO_TONES[tone_name]
+    tone = tone_of(tone_name)
     fib = fbm((h, w), 1.4, rng, 3)
     blot = fbm((h, w), 180, rng, 5, persistence=0.6)
     patch = fbm((h, w), 45, rng, 3)

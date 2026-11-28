@@ -90,6 +90,7 @@ class H(BaseHTTPRequestHandler):
                 base = re.sub(r"[^A-Za-z0-9_-]+", "_", os.path.splitext(name)[0]).strip("_")
                 stem = "%s_%s%s%s_%s" % (base, kw["tone"], "-" + kw["tone2"] if kw["tone2"] else "",
                                          "".join("+" + l[0] for l in kw["layers"]), time.strftime("%Y%m%d-%H%M%S"))
+                stem = stem.replace("#", "")  # custom colours are named by their hex code
                 os.makedirs("out/exports", exist_ok=True)  # settings, to remake this print later
                 with open(os.path.join("out", "exports", stem + ".json"), "w") as f:
                     json.dump(dict(image=name, page=q, engine=kw), f, indent=2)

@@ -37,6 +37,25 @@
   .f > label, .f > .lab, .row label { font-size:11px; text-transform:uppercase; letter-spacing:0.02em; display:block; margin-bottom:6px; }
   .hint { color:var(--muted); font-size:11.5px; margin:5px 0 0; }
   select { width:100%; font:13px var(--sans); padding:8px 6px; border-radius:0; border:1px solid var(--rule); background:var(--field); color:var(--ink); }
+  #palette { margin-bottom:12px; }
+  .swbox { position:relative; }
+  .swbox .sw { display:block; width:100%; }
+  .rm { position:absolute; top:3px; right:3px; width:20px; height:20px; padding:0; border:1px solid var(--rule); border-radius:0; background:var(--bg); color:var(--ink); font:13px/1 var(--sans); cursor:pointer; }
+  .addrow { display:flex; gap:6px; margin-top:10px; align-items:stretch; }
+  .addrow input[type=color] { width:44px; height:34px; padding:0; border:1px solid var(--rule); border-radius:0; background:none; flex:none; }
+  .addrow input[type=text] { flex:1; min-width:0; font:13px var(--sans); padding:6px; border:1px solid var(--rule); border-radius:0; background:var(--field); color:var(--ink); }
+  .addrow button { font:11px var(--sans); text-transform:uppercase; padding:0 14px; border:1px solid var(--rule); border-radius:0; background:var(--ink); color:var(--bg); cursor:pointer; }
+  .addrow button:disabled { opacity:.4; cursor:default; }
+  /* dropdowns that list colours: a swatch beside every name */
+  .pick { position:relative; }
+  .pickBtn { width:100%; display:flex; align-items:center; gap:9px; padding:7px 6px; border:1px solid var(--rule); border-radius:0; background:var(--field); color:var(--ink); font:13px var(--sans); text-align:left; cursor:pointer; }
+  .pickBtn b { margin-left:auto; font-weight:400; font-size:10px; }
+  .chip { width:30px; height:17px; flex:none; border:1px solid var(--soft); }
+  .chip.none { background:linear-gradient(to top right, transparent calc(50% - 1px), var(--muted) 50%, transparent calc(50% + 1px)); }
+  .pickList { position:absolute; z-index:5; left:0; right:0; top:100%; margin:0; padding:0; list-style:none; background:var(--field); border:1px solid var(--rule); border-top:0; max-height:270px; overflow-y:auto; box-shadow:0 6px 14px rgba(0,0,0,.15); }
+  .pickList li { display:flex; align-items:center; gap:9px; padding:7px 6px; cursor:pointer; font-size:13px; }
+  .pickList li[aria-selected=true] { font-weight:700; }
+  .pickList li:hover, .pickList li:focus { background:var(--peri); outline:none; }
   .seg { display:grid; grid-template-columns:1fr 1fr; }
   .seg button { font:11px var(--sans); text-transform:uppercase; color:var(--ink); background:transparent; border:1px solid var(--rule); border-radius:0; padding:10px 6px; cursor:pointer; }
   .seg button + button { border-left:0; }
@@ -54,6 +73,13 @@
   input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:14px; height:21px; margin-top:-10px; background:var(--ink); border:0; border-radius:0; }
   input[type=range]::-moz-range-track { height:1px; background:var(--rule); }
   input[type=range]::-moz-range-thumb { width:14px; height:21px; background:var(--ink); border:0; border-radius:0; }
+  /* each slider shows where it started: a ghost handle at the default, and a "Back to" button once moved */
+  .track { position:relative; }
+  .ghost { position:absolute; top:0; width:14px; height:21px; border:1px solid var(--ink); opacity:.4; pointer-events:none; display:none; }
+  .moved .ghost { display:block; }
+  .row .back { font:11px var(--sans); background:none; border:0; padding:0; margin-left:auto; margin-right:10px; color:var(--ink); text-decoration:underline; text-underline-offset:3px; cursor:pointer; visibility:hidden; }
+  .moved .row .back { visibility:visible; }
+  .off .back { visibility:hidden !important; }
   .scale { display:flex; justify-content:space-between; color:var(--muted); font-size:10.5px; }
   input[type=file] { font:12px var(--sans); color:var(--ink); width:100%; }
   input[type=file]::file-selector-button { font:11px var(--sans); text-transform:uppercase; padding:8px 10px; margin-right:10px; border:1px solid var(--rule); border-radius:0; background:transparent; color:var(--ink); cursor:pointer; }
@@ -110,7 +136,22 @@
 
       <details open>
         <summary>Colour</summary>
-        <div class="f"><div class="swatches" id="tone"></div></div>
+        <div id="tone">
+          <div class="f"><span class="lab">True cyanotype</span><div class="swatches" id="toneTrue"></div></div>
+          <div class="f">
+            <span class="lab">Invented colours</span>
+            <div class="seg" id="palette"><button type="button" data-p="builtin">Built-in set</button><button type="button" data-p="mine">My colours</button></div>
+            <div class="swatches" id="toneInv"></div>
+            <div id="mineTools" hidden>
+              <p class="hint" id="mineHint"></p>
+              <div class="addrow">
+                <input type="color" id="newCol" value="#e2418a" aria-label="Colour to add">
+                <input type="text" id="newName" placeholder="Name (optional)" maxlength="24" aria-label="Name for the colour">
+                <button type="button" id="addCol">Add</button>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="f">
           <label for="tone2">Drifts into a second colour</label>
           <select id="tone2"><option value="">None</option></select>
@@ -224,8 +265,26 @@ const TONES = [["classic","Prussian blue","#122f5e","#2f6fa8"],["night","Night b
   ["teal","Teal","#0c3a4a","#2a7a88"],["turquoise","Turquoise","#075a61","#33b4ad"],["violet","Violet","#2b1460","#6f4dbb"],
   ["magenta","Hot magenta","#8c0d4b","#e2418a"],["ember","Ember orange","#b3230c","#f26a22"],["sun","Sun yellow","#c77400","#f7c53a"],
   ["radium","Radium green","#5f7d08","#c9e03a"],["tea","Tea-toned","#2a2740","#5a5a78"],["black","Black","#0c0c10","#34343e"]]
-  .map(([id, label, deep, thin]) => ({ id, label, deep, thin }));
-const DEFAULTS = { img: "", mode: "negative", tone: "classic", tone2: "", side: "right", paper: "", border: false,
+  .map(([id, label, deep, thin]) => ({ id, label, deep, thin, real: ["classic", "night", "bleached", "tea"].includes(id) }));
+// Your own invented colours (up to MINE_MAX): saved on this device, swapped in for the built-in invented set.
+const MINE_MAX = 20;
+let mine = [];
+try { mine = JSON.parse(localStorage.getItem("printlab-mine") || "[]").filter(c => c && /^#[0-9a-f]{6}$/.test(c.hex)).slice(0, MINE_MAX); } catch (e) {}
+const saveMine = () => { try { localStorage.setItem("printlab-mine", JSON.stringify(mine)); } catch (e) {} };
+// the deep shade that goes with a picked colour (same rule as tone_of in printfx.py)
+function deepOf(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = d === 0 ? 0 : mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 360) % 360;
+  const sat = Math.min(1, (mx ? d / mx : 0) * 1.12 + 0.03), v = mx * 0.56;
+  const f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * sat * Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, "0"); };
+  return "#" + f(5) + f(3) + f(1);
+}
+const mineTones = () => mine.map(c => ({ id: c.hex, label: c.name || c.hex, deep: deepOf(c.hex), thin: c.hex }));
+const invented = () => state.palette === "mine" ? mineTones() : TONES.filter(t => !t.real);
+const activeTones = () => [...TONES.filter(t => t.real), ...invented()];
+const DEFAULTS = { img: "", mode: "negative", palette: "builtin", tone: "classic", tone2: "", side: "right", paper: "", border: false,
                    l2: "", l2on: "darks", l3: "", l3on: "mids", paint: "", paintown: "1", paintcol: "#ff5a8a", wash: false, washcol: "#d6f04a" };
 for (const k in SLIDERS) DEFAULTS[k] = SLIDERS[k][1];
 const state = { ...DEFAULTS };
@@ -312,17 +371,120 @@ async function refresh() {
   running = false; busy(false);
 }
 const soon = () => { clearTimeout(timer); timer = setTimeout(refresh, 120); };
-const press = (group, v) => { for (const b of group.querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.v === v); };
+const press = (group, v) => { for (const b of group.querySelectorAll("button[data-v]")) b.setAttribute("aria-pressed", b.dataset.v === v); };
 
+// ---------------------------------------------------------------- colour dropdowns with swatches
+const PAPER_HEX = { white: "#fafaf6", cream: "#f1e7d0", grey: "#d8d8d4", buff: "#dcc9a3", blush: "#f3ddd6" };
+const grad = t => `linear-gradient(135deg, ${t.deep}, ${t.thin})`;
+function swatchBg(v) {
+  if (PAPER_HEX[v]) return PAPER_HEX[v];
+  const t = TONES.find(t => t.id === v);
+  if (t) return grad(t);
+  return /^#[0-9a-f]{6}$/.test(v) ? grad({ deep: deepOf(v), thin: v }) : "";
+}
+const chip = v => swatchBg(v) ? `<i class="chip" style="background:${swatchBg(v)}"></i>` : `<i class="chip none"></i>`;
+const pickers = [];
+// Replaces a plain <select> with a button and list that show a swatch per colour. The <select> stays as the value holder.
+function picker(id) {
+  const sel = $(id), label = document.querySelector(`label[for="${id}"]`);
+  const wrap = document.createElement("div"), btn = document.createElement("button"), list = document.createElement("ul");
+  wrap.className = "pick"; btn.type = "button"; btn.className = "pickBtn"; list.className = "pickList"; list.hidden = true;
+  label.id = id + "Label"; list.setAttribute("role", "listbox"); list.setAttribute("aria-labelledby", label.id);
+  btn.setAttribute("aria-haspopup", "listbox"); btn.setAttribute("aria-expanded", "false");
+  sel.hidden = true; sel.after(wrap); wrap.append(btn, list);
+  let items = [];
+  const paint = () => {  // rebuilt each time: the colour lists change when the invented set is swapped
+    list.textContent = "";
+    for (const o of sel.options) {
+      const li = document.createElement("li");
+      li.setAttribute("role", "option"); li.tabIndex = -1; li.dataset.v = o.value;
+      li.innerHTML = chip(o.value); li.append(o.text);
+      list.append(li);
+    }
+    items = [...list.children];
+    const o = sel.selectedOptions[0] || sel.options[0];
+    btn.innerHTML = chip(o.value) + `<span></span><b>&#9662;</b>`;
+    btn.querySelector("span").textContent = o.text;
+    btn.setAttribute("aria-label", `${label.textContent}: ${o.text}`);
+    for (const li of items) li.setAttribute("aria-selected", li.dataset.v === o.value);
+  };
+  const close = focus => { list.hidden = true; btn.setAttribute("aria-expanded", "false"); if (focus) btn.focus(); };
+  const open = () => {
+    list.hidden = false; btn.setAttribute("aria-expanded", "true");
+    (items.find(li => li.getAttribute("aria-selected") === "true") || items[0]).focus();
+    list.scrollIntoView({ block: "nearest" });
+  };
+  const choose = li => { sel.value = li.dataset.v; sel.dispatchEvent(new Event("change")); paint(); close(true); };
+  btn.onclick = () => (list.hidden ? open() : close(true));
+  btn.onkeydown = e => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); } };
+  list.onclick = e => { const li = e.target.closest("li"); if (li) choose(li); };
+  list.onkeydown = e => {
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); items[Math.min(i + 1, items.length - 1)].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); items[Math.max(i - 1, 0)].focus(); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (i >= 0) choose(items[i]); }
+    else if (e.key === "Escape" || e.key === "Tab") close(e.key === "Escape");
+  };
+  document.addEventListener("pointerdown", e => { if (!list.hidden && !wrap.contains(e.target)) close(false); });
+  label.onclick = e => { e.preventDefault(); btn.focus(); };
+  sel.addEventListener("change", paint);
+  pickers.push(paint);
+}
+
+// ---------------------------------------------------------------- colour groups
+const TONE_SELECTS = { tone2: "Second colour", l2: "Layer 2", l3: "Layer 3" };
+// Draws both swatch groups and the colour dropdowns. A choice that is no longer on offer falls back, and says so.
+function renderTones() {
+  const act = activeTones(), dropped = [];
+  if (!act.some(t => t.id === state.tone)) { state.tone = "classic"; dropped.push("Colour is back to Prussian blue"); }
+  for (const [box, list, own] of [[$("toneTrue"), TONES.filter(t => t.real), false], [$("toneInv"), invented(), state.palette === "mine"]]) {
+    box.textContent = "";
+    for (const t of list) {
+      const w = document.createElement("div"), b = document.createElement("button");
+      w.className = "swbox"; b.type = "button"; b.className = "sw"; b.dataset.v = t.id;
+      b.innerHTML = `<i style="background:${grad(t)}"></i>`; b.append(t.label);
+      w.append(b);
+      if (own) {
+        const x = document.createElement("button");
+        x.type = "button"; x.className = "rm"; x.dataset.rm = t.id; x.textContent = "×"; x.setAttribute("aria-label", "Remove " + t.label);
+        w.append(x);
+      }
+      box.append(w);
+    }
+  }
+  const full = mine.length >= MINE_MAX;
+  $("mineTools").hidden = state.palette !== "mine";
+  $("mineHint").textContent = !mine.length ? `No colours yet. Pick one below and press Add. You can keep up to ${MINE_MAX}.`
+    : full ? `Your set is full (${MINE_MAX} of ${MINE_MAX}). Remove one to add another.`
+    : `${mine.length} of ${MINE_MAX}. Saved on this device.`;
+  for (const id of ["newCol", "newName", "addCol"]) $(id).disabled = full;
+  for (const b of $("palette").children) b.setAttribute("aria-pressed", b.dataset.p === state.palette);
+  for (const id in TONE_SELECTS) {
+    const sel = $(id);
+    while (sel.options.length > 1) sel.remove(1);
+    for (const t of act) sel.add(new Option(t.label, t.id));
+    if (state[id] && !act.some(t => t.id === state[id])) { state[id] = ""; dropped.push(TONE_SELECTS[id] + " is off"); }
+  }
+  return dropped;
+}
+
+// number beside a slider, and whether it has moved from its starting point
+function mark(k) {
+  $(k + "Val").textContent = state[k] + (k === "angle" ? "°" : "");
+  $(k).closest(".f").classList.toggle("moved", state[k] !== SLIDERS[k][1]);
+}
 // put every control in line with the state (used at start and on reset)
 function show() {
+  const dropped = renderTones();
   $("img").value = state.img;
   press($("mode"), state.mode); press($("tone"), state.tone);
   for (const id of ["tone2", "side", "paper", "paint", "paintcol", "washcol", "l2", "l2on", "l3", "l3on"]) $(id).value = state[id];
   $("border").checked = state.border; $("wash").checked = state.wash;
   for (const r of document.getElementsByName("paintown")) r.checked = r.value === state.paintown;
-  for (const k in SLIDERS) { $(k).value = state[k]; $(k + "Val").textContent = state[k] + (k === "angle" ? "°" : ""); }
+  for (const k in SLIDERS) { $(k).value = state[k]; mark(k); }
+  for (const paint of pickers) paint();
   enable();
+  return dropped;
 }
 // grey out controls that have no effect right now
 function enable() {
@@ -341,7 +503,7 @@ function exportName() {
   const base = state.img.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "print";
   const d = new Date(), p = n => String(n).padStart(2, "0");
   const layers = [state.l2, state.l3].filter(Boolean).map(l => "+" + l).join("");
-  return `${base}_${state.tone}${state.tone2 ? "-" + state.tone2 : ""}${layers}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.png`;
+  return `${base}_${state.tone}${state.tone2 ? "-" + state.tone2 : ""}${layers}_`.replace(/#/g, "") + `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.png`;
 }
 async function doExport() {
   const name = exportName();
@@ -371,19 +533,19 @@ async function init() {
   for (const el of document.querySelectorAll("[data-slider]")) {
     const k = el.dataset.slider, [label, , lo, hi, max] = SLIDERS[k];
     el.className = "f";
-    el.innerHTML = `<div class="row"><label for="${k}">${label}</label><output id="${k}Val"></output></div>
-      <input type="range" id="${k}" min="0" max="${max || 100}" step="1"><div class="scale"><span>${lo}</span><span>${hi}</span></div>`;
-    $(k).oninput = e => { state[k] = +e.target.value; $(k + "Val").textContent = state[k] + (k === "angle" ? "°" : ""); enable(); soon(); };
+    const top = max || 100, def = SLIDERS[k][1], unit = k === "angle" ? "°" : "";
+    el.innerHTML = `<div class="row"><label for="${k}">${label}</label><button type="button" class="back" id="${k}Back">Back to ${def}${unit}</button><output id="${k}Val"></output></div>
+      <div class="track"><i class="ghost" style="left:calc(${def / top} * (100% - 14px))"></i><input type="range" id="${k}" min="0" max="${top}" step="1"></div>
+      <div class="scale"><span>${lo}</span><span>${hi}</span></div>`;
+    const set = v => { state[k] = v; $(k).value = v; mark(k); enable(); soon(); };
+    $(k).oninput = e => {
+      let v = +e.target.value;
+      if (Math.abs(v - def) <= top * 0.02) v = def;  // settles onto the starting point when close
+      set(v);
+    };
+    $(k + "Back").onclick = () => set(def);
   }
-  for (const t of TONES) {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "sw"; b.dataset.v = t.id;
-    b.innerHTML = `<i style="background:linear-gradient(135deg, ${t.deep}, ${t.thin})"></i>`;
-    b.append(t.label);
-    $("tone").append(b);
-    for (const id of ["tone2", "l2", "l3"]) $(id).add(new Option(t.label, t.id));
-  }
-  if (!TONES.some(t => t.id === state.tone)) state.tone = "classic";
+  for (const id of ["tone2", "l2", "l3", "paper"]) picker(id);
 
   // which engine? the local app answers api/options; a plain web host does not
   let names = [];
@@ -415,7 +577,36 @@ async function init() {
   for (const id of ["paintcol", "washcol"]) $(id).oninput = e => { state[id] = e.target.value; soon(); };
   for (const r of document.getElementsByName("paintown")) r.onchange = e => { state.paintown = e.target.value; refresh(); };
   for (const id of ["mode", "tone"])
-    $(id).onclick = e => { const b = e.target.closest("button"); if (!b) return; state[id] = b.dataset.v; press($(id), b.dataset.v); refresh(); };
+    $(id).addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; state[id] = b.dataset.v; press($(id), b.dataset.v); refresh(); });
+
+  // swap the invented set, and manage your own colours
+  const swapped = (text, undo) => {
+    const dropped = show(); refresh();
+    const parts = [text, ...dropped].filter(Boolean);
+    status(parts.length ? parts.join(". ") + ". " : "");
+    if (undo) {
+      const u = document.createElement("button");
+      u.type = "button"; u.className = "plain"; u.style.padding = "0"; u.textContent = "Undo";
+      u.onclick = undo; $("status").append(u);
+    }
+  };
+  $("palette").onclick = e => {
+    const b = e.target.closest("button[data-p]"); if (!b || b.dataset.p === state.palette) return;
+    state.palette = b.dataset.p; swapped("");
+  };
+  $("addCol").onclick = () => {
+    const hex = $("newCol").value.toLowerCase(), name = $("newName").value.trim();
+    if (mine.length >= MINE_MAX) return status(`Your set is full (${MINE_MAX} colours). Remove one to add another.`);
+    if (mine.some(c => c.hex === hex)) return status("That colour is already in your set.");
+    mine.push({ hex, name }); saveMine(); $("newName").value = "";
+    swapped(`Added ${name || hex}. Click its swatch to print with it`);
+  };
+  $("toneInv").addEventListener("click", e => {
+    const x = e.target.closest("button[data-rm]"); if (!x) return;
+    const before = [...mine], prev = { ...state }, gone = mine.find(c => c.hex === x.dataset.rm);
+    mine = mine.filter(c => c.hex !== x.dataset.rm); saveMine();
+    swapped(`Removed ${gone.name || gone.hex}`, () => { mine = before; saveMine(); Object.assign(state, prev); show(); refresh(); status("Colour restored."); });
+  });
 
   $("reset").onclick = () => {
     const before = { ...state }, img = state.img;
