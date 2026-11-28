@@ -349,6 +349,7 @@ const localEngine = {
   },
 };
 // Browser: the same engine runs inside this page; images never leave the device.
+const SAMPLE = "Sample: Botanical Experiments";
 const files = new Map();
 function browserEngine() {
   const w = new Worker("worker.js"), waiting = new Map();
@@ -640,11 +641,14 @@ async function init() {
     engine = browserEngine();
     $("fileF").hidden = false;
     $("imgHint").textContent = "Start with the sample, or add your own image below.";
-    try { files.set("Sample drawing", await (await fetch("input/test_drawing.png")).blob()); names = ["Sample drawing"]; }
+    try { files.set(SAMPLE, await (await fetch("input/sample_botanical.png")).blob()); names = [SAMPLE]; }
     catch (e2) { status("Add an image to begin."); }
   }
   for (const f of names) $("img").add(new Option(f, f));
-  if (!names.includes(state.img)) state.img = names[0] || "";
+  if (!names.includes(state.img)) {
+    state.img = names[0] || "";
+    if (state.img === SAMPLE) state.mode = "positive";  // the sample is light on dark: it prints best this way
+  }
   show();
 
   $("file").onchange = e => {

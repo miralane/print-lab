@@ -3,6 +3,7 @@ out/
 .DS_Store
 __pycache__/
 *_backup_*.py
-# your own artwork stays on your machine; only the test drawing is shared
+# your own artwork stays on your machine; only the sample images are shared
 input/*
 !input/test_drawing.png
+!input/sample_botanical.png

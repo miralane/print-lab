@@ -39,4 +39,5 @@ Then open http://127.0.0.1:8765. Put your artwork (PNG or JPG) in `input/` and p
 - `lab.py`: turns the page's controls into engine settings (shared by both).
 - `printfx.py`: the print engine. The preview is drawn small but uses the same random pattern as the 4K export.
 - `tonal_round.py`, `cyano_round.py`, `experiments.py`: batch scripts that render contact sheets (early experiments, including a linocut mode).
-- `make_test_drawing.py`: draws `input/test_drawing.png`.
+- `input/sample_botanical.png`: the sample shown on the shared page, from Mira Lane's *Botanical Experiments* (miralane.com). Artwork © Mira Lane; it is not covered by any licence on the code.
+- `make_test_drawing.py`: draws `input/test_drawing.png`, a plain line drawing for testing.

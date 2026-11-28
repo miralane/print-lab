@@ -19,7 +19,7 @@ IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff")
 DOWNLOADS = os.path.join(os.path.expanduser("~"), "Downloads")
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/index.html": ("index.html", "text/html; charset=utf-8"),
           "/worker.js": ("worker.js", "text/javascript"), "/printfx.py": ("printfx.py", "text/plain"),
-          "/lab.py": ("lab.py", "text/plain"), "/input/test_drawing.png": ("input/test_drawing.png", "image/png")}
+          "/lab.py": ("lab.py", "text/plain"), "/input/sample_botanical.png": ("input/sample_botanical.png", "image/png")}
 LOCK = threading.Lock()
 _cache = {}
 
