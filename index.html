@@ -97,11 +97,17 @@
 
   .view { position:relative; display:flex; flex-direction:column; min-width:0; min-height:0; padding:0 26px 16px; }
   .view .meta { padding-bottom:14px; }
-  .stage { flex:1; min-height:0; display:flex; background:var(--peri); padding:26px; overflow:auto; }
-  #preview { max-width:100%; max-height:100%; display:block; margin:auto; flex:none; box-shadow:0 1px 10px rgba(0,0,0,.18); }
-  .stage.zoomed { cursor:grab; padding:0; }
-  .stage.zoomed.drag { cursor:grabbing; }
-  .stage.zoomed #preview { max-width:none; max-height:none; box-shadow:none; }
+  .stage { flex:1; min-height:0; display:flex; background:var(--peri); }
+  .pane { position:relative; flex:1; min-width:0; min-height:0; display:flex; }
+  .stage[data-view="print"] #paneOrig, .stage[data-view="orig"] #panePrint { display:none; }
+  .stage[data-view="both"] #panePrint { border-left:3px solid var(--bg); }
+  .sc { flex:1; min-width:0; min-height:0; display:flex; padding:26px; overflow:auto; }
+  .pane img { width:100%; height:100%; object-fit:contain; display:block; margin:auto; flex:none; filter:drop-shadow(0 1px 5px rgba(0,0,0,.2)); }
+  .tag { position:absolute; top:0; left:0; z-index:1; background:var(--ink); color:var(--bg); font-size:10.5px; text-transform:uppercase; letter-spacing:0.04em; padding:5px 10px; }
+  .stage[data-view="print"] .tag { display:none; }
+  .stage.zoomed .sc { cursor:grab; padding:0; }
+  .stage.zoomed.drag .sc { cursor:grabbing; }
+  .stage.zoomed .pane img { height:auto; max-width:none; max-height:none; object-fit:fill; filter:none; }
   .zoom { display:flex; align-items:center; gap:8px; }
   .zoom .seg { display:flex; }
   .zoom .seg button { padding:5px 9px; font-size:10.5px; }
@@ -111,7 +117,7 @@
     main { grid-template-columns:1fr; height:auto; }
     .panel { border-right:0; }
     .view { order:-1; position:sticky; top:0; z-index:2; background:var(--bg); padding:0 16px 10px; border-bottom:1px solid var(--rule); }
-    .stage { padding:12px; } #preview { max-height:40vh; } .stage.zoomed { height:40vh; flex:none; } .stage.zoomed #preview { max-height:none; }
+    .sc { padding:12px; } .pane img { width:auto; height:auto; max-width:100%; max-height:40vh; } .stage.zoomed { height:40vh; flex:none; } .stage.zoomed .pane img { max-height:none; }
     .scroll { overflow:visible; padding:0 16px 8px; } .foot { padding:14px 16px; position:sticky; bottom:0; background:var(--bg); }
     h1 { font-size:50px; }
   }
@@ -257,6 +263,11 @@
 
   <section class="view" aria-label="Preview">
     <div class="meta">
+      <span class="zoom"><span id="viewLab">Show</span>
+        <span class="seg" id="viewmode" role="group" aria-labelledby="viewLab">
+          <button type="button" data-v="orig" aria-pressed="false">Original</button><button type="button" data-v="print" aria-pressed="true">Print</button><button type="button" data-v="both" aria-pressed="false">Both</button>
+        </span>
+      </span>
       <span class="zoom"><span id="zoomLab">Zoom</span>
         <span class="seg" id="zoom" role="group" aria-labelledby="zoomLab">
           <button type="button" data-z="fit" aria-pressed="true">Fit</button><button type="button" data-z="1" aria-pressed="false">100%</button><button type="button" data-z="2" aria-pressed="false">200%</button><button type="button" data-z="4" aria-pressed="false">400%</button>
@@ -264,7 +275,10 @@
       </span>
       <span id="capName"></span><span>Exports at 3840 px, 300 dpi</span>
     </div>
-    <div class="stage"><img id="preview" alt="Preview of the print"></div>
+    <div class="stage" id="stage" data-view="print">
+      <div class="pane" id="paneOrig"><span class="tag">Original</span><div class="sc"><img id="orig" alt="Your original artwork"></div></div>
+      <div class="pane" id="panePrint"><span class="tag">Print</span><div class="sc"><img id="preview" alt="Preview of the print"></div></div>
+    </div>
     <div id="busy">Updating…</div>
   </section>
 </main>
@@ -332,6 +346,7 @@ const busy = t => { $("busy").textContent = t || "Updating…"; $("busy").style.
 // Local: the Python app on this computer does the printing.
 const localEngine = {
   kind: "local",
+  original() { return "api/original?img=" + encodeURIComponent(state.img); },
   async render(full) {
     const r = await fetch("api/render?" + query() + (full ? "&full=1" : ""));
     if (!r.ok) throw new Error((await r.json()).error || "Preview failed");
@@ -374,6 +389,7 @@ function browserEngine() {
   };
   return {
     kind: "browser",
+    original() { return URL.createObjectURL(files.get(state.img)); },
     async render(full) { return (await draw(full ? 3840 : 1280, false)).blob; },
     async exportBlob() {
       try { return await draw(3840, true); }
@@ -387,9 +403,16 @@ let engine;
 let timer, running = false, dirty = false, lastUrl;
 let zoom = "fit";       // "fit", or a number: screen pixels per print pixel (1 = the real 4K pixels)
 let shownFull = false;  // is the picture on screen the full-detail one?
+let origFor = null;
+function showOriginal() {
+  if (origFor === state.img) return;
+  const img = $("orig"), old = img.src;
+  origFor = state.img; img.src = engine.original();
+  if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+}
 async function refresh() {
   if (!state.img || !engine) return;
-  remember();
+  remember(); showOriginal();
   if (running) { dirty = true; return; }
   running = true;
   try {
@@ -415,39 +438,53 @@ const soon = () => { clearTimeout(timer); timer = setTimeout(refresh, zoom === "
 // ---------------------------------------------------------------- zoom
 // Zoomed in, the stage shows the real 4K print pixels: scroll or drag to move around.
 const FULL_EDGE = 3840;
+const panes = () => [...document.querySelectorAll("#stage .sc")].filter(p => p.offsetParent);  // the ones on screen
 function sizePreview() {
-  const img = $("preview"), stage = img.parentElement;
-  stage.classList.toggle("zoomed", zoom !== "fit");
-  if (zoom === "fit") { img.style.width = ""; img.style.imageRendering = ""; return; }
+  const img = $("preview"), orig = $("orig");
+  $("stage").classList.toggle("zoomed", zoom !== "fit");
+  if (zoom === "fit") { img.style.width = orig.style.width = ""; img.style.imageRendering = ""; return; }
   // width of the full print on screen; a not-yet-replaced small preview is stretched to the same size
   const fullW = shownFull ? img.naturalWidth : Math.round(img.naturalWidth * FULL_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
-  img.style.width = fullW * zoom / devicePixelRatio + "px";
+  img.style.width = orig.style.width = fullW * zoom / devicePixelRatio + "px";  // the original is shown at the print's size
   img.style.imageRendering = zoom >= 2 ? "pixelated" : "";
 }
+// where the middle of the view sits on the picture (0 to 1), and putting it back there
+function centre() {
+  const p = panes()[0];
+  return p ? { x: (p.scrollLeft + p.clientWidth / 2) / Math.max(p.scrollWidth, 1), y: (p.scrollTop + p.clientHeight / 2) / Math.max(p.scrollHeight, 1) } : { x: 0.5, y: 0.5 };
+}
+function recentre(c) {
+  for (const p of panes()) { p.scrollLeft = c.x * p.scrollWidth - p.clientWidth / 2; p.scrollTop = c.y * p.scrollHeight - p.clientHeight / 2; }
+}
 function setZoom(z, quiet) {
-  const stage = $("preview").parentElement, was = zoom;
-  // keep the same spot of the print in the middle of the stage
-  const cx = (stage.scrollLeft + stage.clientWidth / 2) / Math.max(stage.scrollWidth, 1);
-  const cy = (stage.scrollTop + stage.clientHeight / 2) / Math.max(stage.scrollHeight, 1);
+  const was = zoom, c = was === "fit" ? { x: 0.5, y: 0.5 } : centre();
   zoom = z === "fit" ? "fit" : +z;
   for (const b of $("zoom").children) b.setAttribute("aria-pressed", b.dataset.z === String(z));
-  sizePreview();
-  const fx = was === "fit" ? 0.5 : cx, fy = was === "fit" ? 0.5 : cy;
-  stage.scrollLeft = fx * stage.scrollWidth - stage.clientWidth / 2;
-  stage.scrollTop = fy * stage.scrollHeight - stage.clientHeight / 2;
+  sizePreview(); recentre(c);
   if (!quiet && (zoom !== "fit") !== shownFull) refresh();  // fetch full detail on the way in, the light preview on the way out
 }
+function setView(v) {
+  const c = zoom === "fit" ? { x: 0.5, y: 0.5 } : centre();
+  $("stage").dataset.view = v;
+  for (const b of $("viewmode").children) b.setAttribute("aria-pressed", b.dataset.v === v);
+  sizePreview(); recentre(c);
+}
 function initZoom() {
-  const stage = $("preview").parentElement;
+  const stage = $("stage"), all = [...stage.querySelectorAll(".sc")];
   $("zoom").onclick = e => { const b = e.target.closest("button[data-z]"); if (b) setZoom(b.dataset.z); };
+  $("viewmode").onclick = e => { const b = e.target.closest("button[data-v]"); if (b) setView(b.dataset.v); };
   let from = null;
-  stage.addEventListener("pointerdown", e => {
-    if (zoom === "fit" || e.button !== 0) return;
-    from = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop };
-    stage.setPointerCapture(e.pointerId); stage.classList.add("drag"); e.preventDefault();
-  });
-  stage.addEventListener("pointermove", e => { if (from) { stage.scrollLeft = from.l - (e.clientX - from.x); stage.scrollTop = from.t - (e.clientY - from.y); } });
-  for (const ev of ["pointerup", "pointercancel"]) stage.addEventListener(ev, () => { from = null; stage.classList.remove("drag"); });
+  for (const sc of all) {
+    sc.addEventListener("pointerdown", e => {
+      if (zoom === "fit" || e.button !== 0) return;
+      from = { x: e.clientX, y: e.clientY, l: sc.scrollLeft, t: sc.scrollTop };
+      sc.setPointerCapture(e.pointerId); stage.classList.add("drag"); e.preventDefault();
+    });
+    sc.addEventListener("pointermove", e => { if (from) { sc.scrollLeft = from.l - (e.clientX - from.x); sc.scrollTop = from.t - (e.clientY - from.y); } });
+    for (const ev of ["pointerup", "pointercancel"]) sc.addEventListener(ev, () => { from = null; stage.classList.remove("drag"); });
+    // side by side, both pictures move together
+    sc.addEventListener("scroll", () => { for (const o of all) if (o !== sc) { if (o.scrollLeft !== sc.scrollLeft) o.scrollLeft = sc.scrollLeft; if (o.scrollTop !== sc.scrollTop) o.scrollTop = sc.scrollTop; } });
+  }
   addEventListener("resize", sizePreview);
 }
 const press = (group, v) => { for (const b of group.querySelectorAll("button[data-v]")) b.setAttribute("aria-pressed", b.dataset.v === v); };

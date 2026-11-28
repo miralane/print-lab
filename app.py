@@ -78,6 +78,17 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, f.read(), ctype)
             if u.path == "/api/options":
                 return self.send(200, json.dumps(dict(images=images(), tones=lab.tones())).encode(), "application/json")
+            if u.path == "/api/original":
+                if q.get("img", "") not in images():
+                    raise ValueError("unknown image")
+                with Image.open(os.path.join("input", q["img"])) as im:
+                    im = im.convert("RGBA")
+                    im.thumbnail((fx.LONG_EDGE, fx.LONG_EDGE))
+                    flat = Image.new("RGB", im.size, "white")
+                    flat.paste(im, mask=im.split()[3])
+                buf = io.BytesIO()
+                flat.save(buf, "JPEG", quality=92)
+                return self.send(200, buf.getvalue(), "image/jpeg")
             if u.path == "/api/render":
                 t = time.time()
                 full = q.get("full") == "1"  # zoomed in: the real 4K pixels
