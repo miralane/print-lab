@@ -26,6 +26,7 @@
   details, .top { border-top:3px solid var(--rule); padding:11px 0 4px; }
   summary { list-style:none; display:flex; align-items:baseline; gap:8px; cursor:pointer; font-size:16px; text-transform:uppercase; margin-bottom:12px; }
   summary::-webkit-details-marker { display:none; }
+  summary .on { margin-left:auto; font-size:11px; text-transform:none; color:var(--blue); }
   summary::before { content:"+"; width:10px; font-size:14px; }
   details[open] > summary::before { content:"\2013"; }
   summary:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
@@ -167,7 +168,7 @@
       </details>
 
       <details>
-        <summary>Layers</summary>
+        <summary>Layers<span class="on" id="layersOn"></span></summary>
         <p class="hint" style="margin:-4px 0 12px">Each layer is one more print pass on top, in see-through colour. Light colours hardly show over dark ones.</p>
         <div class="layer">
           <span class="lab layername">Layer 2</span>
@@ -320,6 +321,7 @@ try {
   const saved = JSON.parse(localStorage.getItem("printlab2") || "{}");
   for (const k in DEFAULTS) if (typeof saved[k] === typeof DEFAULTS[k]) state[k] = saved[k];
 } catch (e) {}
+state.l2 = state.l3 = "";  // layers always start off: a remembered layer is easy to miss and looks like a default
 const remember = () => { try { localStorage.setItem("printlab2", JSON.stringify(state)); } catch (e) {} };
 const params = () => { const q = {}; for (const k in state) q[k] = typeof state[k] === "boolean" ? (state[k] ? "1" : "0") : String(state[k]); return q; };
 const query = () => new URLSearchParams(params());
@@ -571,6 +573,8 @@ function enable() {
   set(document.querySelector('[data-slider="glow"]'), !!state.paint || state.wash);
   $("side").disabled = state.falloff === 0;
   set($("l2opts"), !!state.l2); set($("l3opts"), !!state.l3);
+  const n = !!state.l2 + !!state.l3;
+  $("layersOn").textContent = n ? `${n} layer${n > 1 ? "s" : ""} on` : "";
 }
 
 // ---------------------------------------------------------------- export
