@@ -80,9 +80,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(dict(images=images(), tones=lab.tones())).encode(), "application/json")
             if u.path == "/api/render":
                 t = time.time()
-                out, _, _ = render(q, PREVIEW_EDGE)
+                full = q.get("full") == "1"  # zoomed in: the real 4K pixels
+                out, _, _ = render(q, fx.LONG_EDGE if full else PREVIEW_EDGE)
                 buf = io.BytesIO()
-                Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)).save(buf, "JPEG", quality=88)
+                Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)).save(buf, "JPEG", quality=93 if full else 88)
                 sys.stderr.write("preview %.2fs\n" % (time.time() - t))
                 return self.send(200, buf.getvalue(), "image/jpeg")
             if u.path == "/api/export":
