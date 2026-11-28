@@ -609,9 +609,12 @@ def tonal_print(img, rng, mode="negative", paint=None, paint_colour=None, reserv
     del pap
     big = sstep(gblur(prot, 14), 0.62, 0.14) * emul if wash else None
     del prot
-    for i, (lt, band) in enumerate(layers):
+    for i, layer in enumerate(layers):
+        lt, band = layer[0], layer[1]
+        l_strength = layer[2] if len(layer) > 2 else layer_strength  # each layer may carry its own
+        l_misreg = layer[3] if len(layer) > 3 else misreg
         cover = band_mask(band, tone, cmask) * emul
-        out = overlay_layer(out, cover, lt, R(10 + i), strength=layer_strength, misreg=misreg,
+        out = overlay_layer(out, cover, lt, R(10 + i), strength=l_strength, misreg=l_misreg,
                             mottle=cyano.get("mottle", 0.35), grain=cyano.get("grain", 1.0))
         del cover
     del tone

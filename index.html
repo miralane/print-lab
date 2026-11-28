@@ -35,6 +35,9 @@
   .hint { color:var(--muted); font-size:11.5px; margin:5px 0 0; }
   select { width:100%; font:13px var(--sans); padding:8px 6px; border-radius:0; border:1px solid var(--rule); background:var(--field); color:var(--ink); }
   #palette { margin-bottom:12px; }
+  .layer { border-left:3px solid var(--peri); padding-left:12px; margin:0 0 18px; }
+  .layer .layername { font-size:13px; font-weight:700; text-transform:uppercase; display:block; margin-bottom:10px; }
+  .layer .f:last-child { margin-bottom:4px; }
   .swbox { position:relative; }
   .swbox .sw { display:block; width:100%; }
   .rm { position:absolute; top:3px; right:3px; width:20px; height:20px; padding:0; border:1px solid var(--rule); border-radius:0; background:var(--bg); color:var(--ink); font:13px/1 var(--sans); cursor:pointer; }
@@ -63,21 +66,22 @@
   .sw[aria-pressed=true] i { outline:2px solid var(--ink); }
   .sw[aria-pressed=true] { font-weight:700; }
 
-  .row { display:flex; justify-content:space-between; align-items:baseline; }
+  .row { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:2px; }
   .row output { font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
-  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:22px; margin:0; background:transparent; cursor:pointer; }
+  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:16px; margin:0; background:transparent; cursor:pointer; display:block; }
   input[type=range]::-webkit-slider-runnable-track { height:1px; background:var(--rule); }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:14px; height:21px; margin-top:-10px; background:var(--ink); border:0; border-radius:0; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:14px; height:15px; margin-top:-7px; background:var(--ink); border:0; border-radius:0; }
   input[type=range]::-moz-range-track { height:1px; background:var(--rule); }
-  input[type=range]::-moz-range-thumb { width:14px; height:21px; background:var(--ink); border:0; border-radius:0; }
+  input[type=range]::-moz-range-thumb { width:14px; height:15px; background:var(--ink); border:0; border-radius:0; }
   /* each slider shows where it started: a ghost handle at the default, and a "Back to" button once moved */
   .track { position:relative; }
-  .ghost { position:absolute; top:0; width:14px; height:21px; border:1px solid var(--ink); opacity:.4; pointer-events:none; display:none; }
+  .ghost { position:absolute; top:0; width:14px; height:15px; border:1px solid var(--ink); opacity:.4; pointer-events:none; display:none; }
   .moved .ghost { display:block; }
   .row .back { font:11px var(--sans); background:none; border:0; padding:0; margin-left:auto; margin-right:10px; color:var(--ink); text-decoration:underline; text-underline-offset:3px; cursor:pointer; visibility:hidden; }
   .moved .row .back { visibility:visible; }
   .off .back { visibility:hidden !important; }
-  .scale { display:flex; justify-content:space-between; color:var(--muted); font-size:10.5px; }
+  .scale { display:flex; justify-content:space-between; color:var(--muted); font-size:10.5px; line-height:1.1; margin-top:-2px; }
+  .f:has(> .scale) { margin-bottom:19px; }  /* end labels hug their slider; the gap goes below instead */
   input[type=file] { font:12px var(--sans); color:var(--ink); width:100%; }
   input[type=file]::file-selector-button { font:11px var(--sans); text-transform:uppercase; padding:8px 10px; margin-right:10px; border:1px solid var(--rule); border-radius:0; background:transparent; color:var(--ink); cursor:pointer; }
   .check { display:flex; gap:8px; align-items:center; font-size:12.5px; margin:0 0 10px; }
@@ -165,24 +169,36 @@
       <details>
         <summary>Layers</summary>
         <p class="hint" style="margin:-4px 0 12px">Each layer is one more print pass on top, in see-through colour. Light colours hardly show over dark ones.</p>
-        <div class="f">
-          <label for="l2">Layer 2 colour</label>
-          <select id="l2"><option value="">No layer</option></select>
+        <div class="layer">
+          <span class="lab layername">Layer 2</span>
+          <div class="f">
+            <label for="l2">Colour</label>
+            <select id="l2"><option value="">No layer</option></select>
+          </div>
+          <div id="l2opts">
+            <div class="f">
+              <label for="l2on">Prints on the artwork's</label>
+              <select id="l2on"><option value="darks">Darks</option><option value="mids">Mid-tones</option><option value="lights">Lights</option><option value="colour">Coloured areas</option><option value="all">Whole page</option></select>
+            </div>
+            <div data-slider="l2str"></div>
+            <div data-slider="l2mis"></div>
+          </div>
         </div>
-        <div class="f" id="l2onF">
-          <label for="l2on">Layer 2 prints on the artwork's</label>
-          <select id="l2on"><option value="darks">Darks</option><option value="mids">Mid-tones</option><option value="lights">Lights</option><option value="colour">Coloured areas</option><option value="all">Whole page</option></select>
+        <div class="layer">
+          <span class="lab layername">Layer 3</span>
+          <div class="f">
+            <label for="l3">Colour</label>
+            <select id="l3"><option value="">No layer</option></select>
+          </div>
+          <div id="l3opts">
+            <div class="f">
+              <label for="l3on">Prints on the artwork's</label>
+              <select id="l3on"><option value="darks">Darks</option><option value="mids">Mid-tones</option><option value="lights">Lights</option><option value="colour">Coloured areas</option><option value="all">Whole page</option></select>
+            </div>
+            <div data-slider="l3str"></div>
+            <div data-slider="l3mis"></div>
+          </div>
         </div>
-        <div class="f">
-          <label for="l3">Layer 3 colour</label>
-          <select id="l3"><option value="">No layer</option></select>
-        </div>
-        <div class="f" id="l3onF">
-          <label for="l3on">Layer 3 prints on the artwork's</label>
-          <select id="l3on"><option value="darks">Darks</option><option value="mids">Mid-tones</option><option value="lights">Lights</option><option value="colour">Coloured areas</option><option value="all">Whole page</option></select>
-        </div>
-        <div data-slider="lstr" data-layer></div>
-        <div data-slider="misreg" data-layer></div>
       </details>
 
       <details>
@@ -256,8 +272,10 @@ const $ = id => document.getElementById(id);
 // key: [label, default, left end, right end, max]
 const SLIDERS = {
   angle:    ["Direction of the drift", 20, "0°", "360°", 360],
-  lstr:     ["Layer strength", 80, "Faint", "Full"],
-  misreg:   ["Layers out of line", 25, "Perfectly lined up", "Well off"],
+  l2str:    ["Strength", 80, "Faint", "Full"],
+  l2mis:    ["Out of line", 25, "Perfectly lined up", "Well off"],
+  l3str:    ["Strength", 80, "Faint", "Full"],
+  l3mis:    ["Out of line", 25, "Perfectly lined up", "Well off"],
   mottle:   ["Mottle", 35, "Flat colour", "Heavy clouds"],
   grain:    ["Paper grain in the colour", 40, "Smooth", "Toothy"],
   streak:   ["Brush direction", 15, "None", "Strong brushing"],
@@ -552,8 +570,7 @@ function enable() {
   set($("paintOpts"), !!state.paint);
   set(document.querySelector('[data-slider="glow"]'), !!state.paint || state.wash);
   $("side").disabled = state.falloff === 0;
-  set($("l2onF"), !!state.l2); set($("l3onF"), !!state.l3);
-  for (const el of document.querySelectorAll("[data-layer]")) set(el, !!state.l2 || !!state.l3);
+  set($("l2opts"), !!state.l2); set($("l3opts"), !!state.l3);
 }
 
 // ---------------------------------------------------------------- export

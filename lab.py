@@ -46,7 +46,8 @@ def settings(q):
     except (TypeError, ValueError):
         angle = 20.0
     on = lambda k: str(q.get(k, "0")) in ("1", "true", "True")
-    layers = [(q[k], q.get(k + "on", "darks")) for k in ("l2", "l3")
+    # each layer: (colour, what it prints on, strength 0..1, how far out of line 0..1)
+    layers = [(q[k], q.get(k + "on", "darks"), num(q, k + "str", 80), num(q, k + "mis", 25)) for k in ("l2", "l3")
               if fx.is_tone(q.get(k)) and q.get(k + "on", "darks") in fx.BANDS]
     return dict(
         mode="positive" if q.get("mode") == "positive" else "negative",
@@ -59,7 +60,7 @@ def settings(q):
         paint=paint, paint_colour=colour(q, "paintcol") if str(q.get("paintown")) == "0" else None,
         looseness=num(q, "loose", 40) * 2.0, glow_amt=num(q, "glow", 40) * 1.25,
         wash=colour(q, "washcol") if on("wash") else None,
-        layers=layers, layer_strength=num(q, "lstr", 80), misreg=num(q, "misreg", 25),
+        layers=layers,
     )
 
 
